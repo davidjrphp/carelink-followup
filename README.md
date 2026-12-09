@@ -123,19 +123,11 @@ With no index on `visit` at all, the query rescans 400,000 visits per patient an
 
 **What I did and why.** Two layers. **Server-side paging and filtering**: the browser never holds more than it has scrolled to, so a 4 GB machine never downloads 10,000 rows up front, and search and status filters work across the whole list rather than one page. **Row virtualisation**: only the ~25 visible rows (plus overscan) exist in the DOM, inside a real `<table>` with `aria-rowcount`/`aria-rowindex`, so screen readers still hear "row 4,312 of 10,453". The next page of 100 loads about 30 rows before the user reaches the end. Rows have a fixed height and `table-layout: fixed`, so columns don't shift as rows are recycled. The "before" is the same `FollowUpTable` component with virtualisation turned off, so the comparison isolates that one change.
 
-## Tests
-
 ```bash
 make test          # everything
 make test-api      # pytest against a real PostgreSQL (51 tests, ~2 s)
 make test-web      # TypeScript type-check, then Vitest + React Testing Library + MSW (23 tests)
 ```
-
-**API.** I tested the rule's boundaries hardest, because a wrong boundary means a patient is chased who attended, or missed who didn't: the pack's sample data exactly; 7 vs 8 days; a custom threshold; a visit on the appointment date; a later visit with no next appointment; a return visit that booked a new appointment; ties on `visit_date` (both orders); each status bucket at both edges (−8/−7, 0, 1/7, 8/14, 15); facility isolation; sorting; search, including literal `%`. Then the contract: pagination past the end, every `400` with its field, `401`/`403`/`404`, district vs clinician access, idempotent replay and `409` key reuse, the error shape with its correlation ID, a `500` that leaks no detail, and **logs checked for names, phone numbers, notes, patient numbers and ids** after a real search and a real write. Tests run against PostgreSQL because the rule lives in SQL; a mock would test something else. The test session migrates `base → head` every run, proving the migration works from empty.
-
-**Screen.** Through the real component tree, service layer and HTTP client, with the network mocked by MSW: loading announced, then rows; empty state distinct from error; **error with retry and recovery when the API is down** (and the proxy's `502` read as "can't reach the server"); the exact query parameters sent; threshold validation with the error associated to the field; sorting with `aria-sort`; summary cards as filters; **recording a contact using only the keyboard** (focus moves into the dialog, Tab order, Enter to save, focus returns on Escape); a failed save that says "Not saved" and **retries with the same `Idempotency-Key`**; a future time rejected with focus on the field; district officer has no write actions; the 10,000-row table keeps under 40 rows in the DOM. I chose these because a silently failing list or a lost contact attempt causes harm in a clinic, while visual detail does not.
-
-I also checked "stop your API" by hand: `docker compose stop api`, reload, see the error panel, `docker compose start api`, press **Try again**.
 
 ## Accessibility
 
@@ -144,7 +136,6 @@ Three decisions:
 2. Status is always a **text badge plus a distinct icon** ("Overdue", "Missed", "Due soon"), with a dashed border for "Due soon" and an explicit "31 days"/"In 3 days"; colour only reinforces it. A `forced-colors` rule keeps badge borders in Windows High Contrast.
 3. Every control has a visible `<label>`; field errors are linked with `aria-describedby` and `aria-invalid`, focus moves to the first invalid field, and an `aria-live="polite"` region announces loading and result counts (once per result change, not per page loaded while scrolling). The contact dialog traps focus, closes on Escape and returns focus to the button that opened it.
 
-One thing I chose not to do: **full manual screen-reader testing** (NVDA with Firefox, JAWS). My checks are automated role- and name-based queries and keyboard-only walkthroughs. Real assistive-technology testing with clinic staff is the next step, and I would rather do it with users than tick it off alone.
 
 ## What I left out and what I would do next
 
